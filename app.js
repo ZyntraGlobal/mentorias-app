@@ -320,7 +320,7 @@ async function gravarSessaoDesk(mudancas) {
 }
 async function guardarToken(token) {
   SYNC.token = token || '';
-  if (window.api) { await window.api.gravarSync(token ? { token } : null); await gravarSessaoDesk({ syncAtivo: !!token }); }
+  if (window.api) { await window.api.gravarSync(token ? { token } : null); await gravarSessaoDesk(token ? { syncAtivo: true, desligadoManual: false } : { syncAtivo: false }); }
   else if (token) localStorage.setItem('mentorias-token', token);
   else localStorage.removeItem('mentorias-token');
 }
@@ -397,6 +397,7 @@ function logSync(msg) {
 }
 let _syncInicio = 0, _falhasSeguidas = 0;
 async function sincronizar(manual) {
+  if (_bloqueado) return; // nada sai nem entra antes do login; depois dele sincroniza
   if (!SYNC.token) { if (manual) toast('Sincronização não configurada — veja Configurações', 'error'); return; }
   // trava de segurança: uma sincronização nunca pode bloquear as outras por mais de 60 s
   if (_sincronizando && Date.now() - _syncInicio < 60000) { _syncPendente = true; return; }
@@ -499,7 +500,7 @@ async function entrarComSenha(usuario, senha) {
   let token;
   try { token = await decifrarToken(acesso, usuario, senha); } catch (e) { throw new Error('Usuário ou senha incorretos'); }
   await guardarToken(token);
-  if (window.api) await guardarVerificador(usuario, senha);
+  await guardarVerificador(usuario, senha);
   marcarAtividade(true);
 }
 // Primeira configuração / troca de login (no computador): valida o token, publica o acesso cifrado
@@ -1298,7 +1299,7 @@ function cardSync() {
   if (SYNC.token) {
     h += `<div class="card-sub mb-16">Tudo o que você lança aqui aparece no ${window.api ? 'iPhone' : 'computador'} em poucos segundos (e vice-versa).<br>
       App do iPhone: <a class="link" onclick="abrirURL(URL_APP)">${URL_APP}</a> — abra no Safari → Compartilhar → <b>Adicionar à Tela de Início</b>.<br>
-      🔒 Por segurança, depois de <b>4 horas sem uso</b> o app pede a senha de novo (no computador e no iPhone).</div>
+      🔒 Por segurança, o app pede o login <b>sempre que abre</b> e depois de <b>4 horas sem uso</b> (no computador e no iPhone).</div>
       <div class="flex gap-8" style="flex-wrap:wrap">
         <button class="btn btn-primary" onclick="sincronizar(true)">🔄 Sincronizar agora</button>
         ${window.api ? `<button class="btn btn-ghost" onclick="$('cf-troca').style.display=''">🔑 Trocar usuário e senha</button>` : ''}
@@ -2460,6 +2461,7 @@ function notificar(titulo, corpo) {
   } catch (e) {}
 }
 function avisosIniciais() {
+  if (_bloqueado) return;
   const hoje = hojeISO();
   const aulasHoje = DB.aulas.filter(a => a.data === hoje && a.status === 'agendada').sort(porDataHora);
   const atr = DB.pagamentos.filter(p => statusPag(p) === 'atrasado');
@@ -2478,6 +2480,7 @@ function checarLembretes() {
     if (diff > 0 && diff <= 15 * 60000) {
       _avisadas.add(a.id);
       const min = Math.ceil(diff / 60000);
+      if (_bloqueado) { notificar(`⏰ Aula em ${min} min`, 'Entre no app para ver os detalhes.'); return; } // travado: avisa sem nomes
       notificar(`⏰ Aula em ${min} min`, `${a.hora} · ${nomesAula(a)}\n${a.tema}`);
       toast(`⏰ Aula com ${nomesAula(a)} começa em ${min} min`, 'info');
     }
@@ -2520,7 +2523,21 @@ async function registrarSW() {
 
 // ── Sessão: depois de 4 h sem usar, pede a senha de novo ──────────
 const SESSAO_MS = 4 * 60 * 60 * 1000;
-let _bloqueado = false, _ultimaMarca = 0;
+// O app começa travado (index.html: <body class="bloqueado">) e só carrega os dados depois do login
+let _bloqueado = true, _iniciado = false, _ultimaMarca = 0;
+function travar() { _bloqueado = true; document.body.classList.add('bloqueado'); }
+// Destrava: na primeira vez liga o app; depois (sessão expirada em uso) só atualiza a tela,
+// para não repetir os eventos e os temporizadores
+async function liberarApp() {
+  _bloqueado = false;
+  $('login-screen').style.display = 'none';
+  $('login-senha').value = '';
+  document.body.classList.remove('bloqueado');
+  marcarAtividade(true);
+  if (!_iniciado) { _iniciado = true; await iniciarApp(); return; }
+  renderTudo();
+  sincronizar();
+}
 function lerAtividade() { try { return +(localStorage.getItem('mentorias-atividade') || 0); } catch (e) { return 0; } }
 function marcarAtividade(forcar) {
   if (_bloqueado || !SYNC.token) return;
@@ -2535,7 +2552,7 @@ async function verificarSessao() {
   await bloquear();
 }
 async function bloquear() {
-  _bloqueado = true;
+  travar();
   document.querySelectorAll('.overlay.open').forEach(o => o.classList.remove('open'));
   if (!window.api) {
     // iPhone: esquece o token (os dados locais ficam e sincronizam no próximo login)
@@ -2546,7 +2563,8 @@ async function bloquear() {
   }
   mostrarLogin('Sessão expirada · digite a senha');
 }
-// Computador: confere a senha pelo acesso publicado; sem internet, usa a conferência guardada aqui
+// Confere a senha pelo acesso publicado; sem internet, usa a conferência guardada neste aparelho
+const SEM_CONFERIR = 'Sem internet para conferir o login — tente de novo em instantes';
 async function hashSenha(senha, saltB64) {
   const salt = saltB64 ? b64ParaBytes(saltB64) : crypto.getRandomValues(new Uint8Array(16));
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveBits']);
@@ -2554,7 +2572,7 @@ async function hashSenha(senha, saltB64) {
   return { salt: bytesParaB64(salt), hash: bytesParaB64(new Uint8Array(bits)) };
 }
 async function guardarVerificador(usuario, senha) { try { localStorage.setItem('mentorias-verif', JSON.stringify(await hashSenha(credencial(usuario, senha)))); } catch (e) {} }
-async function conferirSenhaDesktop(usuario, senha) {
+async function conferirSenhaLocal(usuario, senha) {
   let acesso = null;
   try { acesso = await buscarAcesso(); } catch (e) {}
   if (acesso) {
@@ -2563,11 +2581,12 @@ async function conferirSenhaDesktop(usuario, senha) {
     return true;
   }
   const v = JSON.parse(localStorage.getItem('mentorias-verif') || 'null');
-  if (!v) throw new Error('Sem internet para conferir o login — tente de novo em instantes');
+  if (!v) throw new Error(SEM_CONFERIR);
   return (await hashSenha(credencial(usuario, senha), v.salt)).hash === v.hash;
 }
 
 function mostrarLogin(msg) {
+  travar();
   $('login-msg').textContent = msg || 'Acesso restrito';
   let ultimo = '';
   try { ultimo = localStorage.getItem('mentorias-usuario') || ''; } catch (e) {}
@@ -2586,30 +2605,23 @@ async function fazerLogin(ev) {
   btn.disabled = true; btn.textContent = 'Entrando...';
   $('login-erro').textContent = '';
   try {
-    if (window.api) {
+    if (window.api && sessaoDesk.desligadoManual) {
+      // sincronização desligada de propósito neste computador: só confere a senha, sem religar
+      if (!(await conferirSenhaLocal(u, s))) throw new Error('Usuário ou senha incorretos');
+    } else {
       // online: confere no acesso publicado e já grava o token de novo (religa a sincronização)
       try { await entrarComSenha(u, s); }
       catch (e) {
-        if (/incorretos|não foi configurado/.test(e.message)) throw e;
-        // sem internet: confere pela cópia de verificação guardada neste computador
-        if (!(await conferirSenhaDesktop(u, s))) throw new Error('Usuário ou senha incorretos');
+        // na internet, sem token guardado (saiu ou expirou), só entra online
+        if (/incorretos/.test(e.message)) throw e;
+        if (!window.api && !SYNC.token) throw e.message === 'Failed to fetch' || e.name === 'AbortError' ? new Error(SEM_CONFERIR) : e;
+        if (!(await conferirSenhaLocal(u, s))) throw new Error('Usuário ou senha incorretos');
       }
-      try { localStorage.setItem('mentorias-usuario', u); } catch (e) {}
-      await gravarSessaoDesk({ precisaLogin: false, desligadoManual: false });
-      logSync('login feito · sincronização ' + (SYNC.token ? 'ligada' : 'DESLIGADA'));
-      _bloqueado = false;
-      $('login-screen').style.display = 'none';
-      marcarAtividade(true);
-      renderTudo();
-      sincronizar();
-      return;
     }
-    await entrarComSenha(u, s);
     try { localStorage.setItem('mentorias-usuario', u); } catch (e) {}
-    _bloqueado = false;
-    marcarAtividade(true);
-    $('login-screen').style.display = 'none';
-    await iniciarApp();
+    if (window.api) await gravarSessaoDesk({ precisaLogin: false });
+    logSync('login feito · sincronização ' + (SYNC.token ? 'ligada' : 'DESLIGADA'));
+    await liberarApp();
   } catch (e) {
     $('login-erro').textContent = e.message;
     const card = document.querySelector('.login-card');
@@ -2624,26 +2636,25 @@ async function init() {
   document.querySelectorAll('[data-page]').forEach(n => n.addEventListener('click', () => { toggleMais(false); ir(n.dataset.page); }));
   new MutationObserver(() => rotularTabelas()).observe(document.body, { childList: true, subtree: true });
   ['pointerdown', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, () => marcarAtividade(), { passive: true }));
+  if (window.api) { try { sessaoDesk = (await window.api.lerSessao()) || {}; } catch (e) { sessaoDesk = {}; } }
   await carregarToken();
   let expirou = false;
   try { expirou = sessionStorage.getItem('mentorias-expirou') === '1'; sessionStorage.removeItem('mentorias-expirou'); } catch (e) {}
   if (EM_PAGES && SYNC.token && sessaoExpirada()) { await guardarToken(''); expirou = true; }
-  if (EM_PAGES && !SYNC.token) { mostrarLogin(expirou ? 'Sessão expirada · digite a senha' : ''); return; }
-  $('login-screen').style.display = 'none';
-  // Computador: pede login se saiu pelo botão Sair, se a sessão expirou,
-  // ou se a sincronização foi configurada mas o token não pôde ser lido (o login recupera)
-  let motivoLogin = '';
-  if (window.api) {
-    try { sessaoDesk = (await window.api.lerSessao()) || {}; } catch (e) { sessaoDesk = {}; }
-    if (sessaoDesk.precisaLogin) motivoLogin = 'Acesso restrito';
-    else if (SYNC.token && sessaoExpirada()) motivoLogin = 'Sessão expirada · digite a senha';
-    else if (!SYNC.token && !sessaoDesk.desligadoManual) {
-      try { if (await buscarAcesso()) motivoLogin = 'Entre para ligar a sincronização'; } catch (e) {}
-    }
-  }
-  await iniciarApp();
-  if (motivoLogin) { _bloqueado = true; mostrarLogin(motivoLogin); logSync('pedindo login: ' + motivoLogin); }
-  else marcarAtividade(true);
+  if (SYNC.token && sessaoExpirada()) expirou = true;
+  // Pede login sempre que abre, ANTES de carregar, mostrar ou sincronizar os dados.
+  // Só abre direto na primeira configuração (nada guardado aqui e nenhum acesso publicado).
+  if (!(await acessoJaConfigurado())) { await liberarApp(); return; }
+  const motivo = expirou ? 'Sessão expirada · digite a senha' : 'Acesso restrito';
+  mostrarLogin(motivo);
+  logSync('pedindo login: ' + motivo);
+}
+async function acessoJaConfigurado() {
+  if (EM_PAGES || SYNC.token || 'syncAtivo' in sessaoDesk || sessaoDesk.desligadoManual || sessaoDesk.precisaLogin) return true;
+  try {
+    if (localStorage.getItem('mentorias-verif')) return true;
+    return !!(await buscarAcesso());
+  } catch (e) { return true; } // na dúvida, pede login
 }
 
 async function iniciarApp() {
@@ -2663,7 +2674,7 @@ async function iniciarApp() {
   $('al-inicio').addEventListener('change', onInicioAlunoChange);
   $('ga-duracao').addEventListener('input', previewGerarAulas);
   ['gp-n', 'gp-total'].forEach(i => $(i).addEventListener('change', previewGerarParcelas));
-  window.addEventListener('resize', () => { if (!algumModalAberto()) renderTudo(); });
+  window.addEventListener('resize', () => { if (!_bloqueado && !algumModalAberto()) renderTudo(); });
 
   if (!DB._savedAt) { DB._savedAt = Date.now(); gravarLocal(); } // primeira execução: grava o arquivo com o programa modelo
   ir('dashboard');
@@ -2673,6 +2684,7 @@ async function iniciarApp() {
   checarLembretes();
   setInterval(() => {
     checarLembretes();
+    if (_bloqueado) return;
     renderSidebar();
     if (!algumModalAberto() && paginaAtual === 'dashboard') renderTudo();
   }, 60000);
