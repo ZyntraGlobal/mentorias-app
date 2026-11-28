@@ -366,8 +366,16 @@ async function ghPutArquivo(api, conteudo, sha, msg, token) {
   return { ok: true };
 }
 
+// Para saber se os dois lados têm os mesmos dados, a ORDEM dos itens e dos campos não conta.
+// Sem isso, dois aparelhos com ordens diferentes ficavam regravando um por cima do outro sem parar.
+// Dentro de cada item (ex.: temas de um programa), a ordem das listas continua contando.
 function dadosSemMeta(db) {
-  return JSON.stringify({ config: db.config, programas: db.programas, alunos: db.alunos, aulas: db.aulas, pagamentos: db.pagamentos, _del: db._del || {} });
+  const campos = (k, v) => v && typeof v === 'object' && !Array.isArray(v)
+    ? Object.keys(v).sort().reduce((o, c) => { o[c] = v[c]; return o; }, {}) : v;
+  const porId = lista => [...lista].sort((a, b) => { const x = String(a.id), y = String(b.id); return x < y ? -1 : x > y ? 1 : 0; });
+  const d = { config: db.config, _del: db._del || {} };
+  COLECOES.forEach(c => { d[c] = porId(db[c]); });
+  return JSON.stringify(d, campos);
 }
 function mesclar(L, R) {
   const del = { ...(R._del || {}) };
