@@ -336,12 +336,12 @@ tr.linha-apagada td { opacity: 0.55; }
 @keyframes girar { to { transform: rotate(360deg); } }
 
 /* LOGIN — travado, só a tela de login existe na página (nem dados, nem avisos) */
-body.bloqueado > *:not(#login-screen) { display: none !important; }
-#login-screen { position: fixed; inset: 0; z-index: 99999; display: none; align-items: center; justify-content: center; padding: calc(20px + env(safe-area-inset-top, 0px)) 20px calc(20px + env(safe-area-inset-bottom, 0px)); overflow: hidden; overscroll-behavior: none; touch-action: manipulation; background: #0A1120; }
+body.bloqueado > *:not(#login-screen), body.bloqueado > *:not(#login-screen) * { visibility: hidden !important; pointer-events: none !important; }
+/* --tela: altura cheia do aparelho (app.js). O teclado não muda essa altura, então o login fica parado */
+#login-screen { position: fixed; top: 0; left: 0; right: 0; height: var(--tela, 100%); min-height: 100%; z-index: 99999; display: none; align-items: center; justify-content: center; padding: calc(20px + env(safe-area-inset-top, 0px)) 20px calc(20px + env(safe-area-inset-bottom, 0px)); overflow: hidden; overscroll-behavior: none; touch-action: manipulation; background: #0A1120; }
 /* fundo liso também na página: sem faixa de outra cor no topo ou embaixo do iPhone */
 html:has(body.bloqueado), body.bloqueado { background: #0A1120; }
 html, body { overscroll-behavior: none; }
-body.bloqueado { position: fixed; inset: 0; width: 100%; height: auto; }
 .login-card { width: 100%; max-width: 380px; margin: auto; background: #111A2C; border: 1px solid rgba(249,115,22,0.28); border-radius: 26px; padding: 40px 30px 32px; text-align: center; }
 .login-card img { width: 84px; height: 84px; border-radius: 20px; }
 .login-card h2 { margin-top: 16px; font-size: 22px; font-weight: 800; background: linear-gradient(135deg, #FDBA74, #F97316, #EC4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
@@ -360,9 +360,11 @@ body.bloqueado { position: fixed; inset: 0; width: 100%; height: auto; }
 
 @media (max-width: 768px) {
   body { height: 100dvh; }
-  body.bloqueado { height: auto; }
+  html { background: #0A1120; }
   .sidebar { display: none; }
-  .topbar { padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px; }
+  /* barra presa no alto e sólida: o iPhone usa a cor dela atrás do relógio */
+  .topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 300; height: calc(59px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 16px 0; }
+  .main { padding-top: calc(59px + env(safe-area-inset-top, 0px)); }
   .topbar h2 { font-size: 18px; }
   .topbar .sub { display: none; }
   .topbar .actions .btn:not(.btn-primary) { display: none; }

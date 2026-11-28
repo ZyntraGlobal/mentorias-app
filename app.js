@@ -2538,16 +2538,61 @@ function travar() { _bloqueado = true; document.body.classList.add('bloqueado');
 // Destrava: na primeira vez liga o app; depois (sessão expirada em uso) só atualiza a tela,
 // para não repetir os eventos e os temporizadores
 async function liberarApp() {
-  if (document.activeElement) document.activeElement.blur(); // fecha o teclado antes de trocar de tela
+  if (!_iniciado) await carregar(); // se der erro aqui, continua travado
+  await esperarTeclado();
+  ajustarTela();
   window.scrollTo(0, 0);
   _bloqueado = false;
-  $('login-screen').style.display = 'none';
+  marcarAtividade(true);
+  // O login só some depois que a tela de dentro está pronta
+  if (!_iniciado) { _iniciado = true; await iniciarApp(tirarLogin); return; }
+  try { renderTudo(); } finally { tirarLogin(); }
+  sincronizar();
+}
+function tirarLogin() {
   $('login-senha').value = '';
   document.body.classList.remove('bloqueado');
-  marcarAtividade(true);
-  if (!_iniciado) { _iniciado = true; await iniciarApp(); return; }
-  renderTudo();
-  sincronizar();
+  $('login-screen').style.display = 'none';
+}
+
+// ── iPhone, app da tela de início: depois que o teclado abre, o iOS pode deixar a página mais
+// baixa que a tela (faixa vazia embaixo) mesmo com o teclado fechado. Esconder e mostrar a página
+// no mesmo instante, sem piscar, faz o iPhone medir a altura de novo.
+const NO_IPHONE = navigator.standalone === true;
+let _telaMax = 0, _telaLargura = 0;
+function medirTela() {
+  if (!NO_IPHONE) return 0;
+  if (window.innerWidth !== _telaLargura) { _telaLargura = window.innerWidth; _telaMax = 0; } // girou
+  _telaMax = Math.max(_telaMax, window.innerHeight);
+  // com a página por baixo do relógio e o aparelho em pé, a altura cheia é a da tela
+  const porBaixo = parseFloat(getComputedStyle($('login-screen')).paddingTop) > 20;
+  if (porBaixo && window.innerHeight > window.innerWidth) _telaMax = Math.max(_telaMax, screen.height);
+  document.documentElement.style.setProperty('--tela', _telaMax + 'px');
+  return _telaMax;
+}
+function tecladoAberto() {
+  const a = document.activeElement, vv = window.visualViewport;
+  return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || !!(vv && vv.scale <= 1.01 && window.innerHeight - vv.height > 80);
+}
+function ajustarTela() {
+  const alvo = medirTela();
+  if (!alvo || alvo - window.innerHeight <= 4 || tecladoAberto()) return;
+  const c = $('content'), rolagem = c.scrollTop, modais = [...document.querySelectorAll('.modal-body')].map(m => [m, m.scrollTop]);
+  document.body.style.display = 'none';
+  void document.documentElement.offsetHeight;
+  document.body.style.display = '';
+  c.scrollTop = rolagem;
+  modais.forEach(([m, t]) => { m.scrollTop = t; });
+}
+async function esperarTeclado() {
+  if (!matchMedia('(pointer: coarse)').matches) return;
+  if (document.activeElement) document.activeElement.blur();
+  for (let i = 0; i < 12 && tecladoAberto(); i++) await new Promise(r => setTimeout(r, 50)); // no máximo 0,6 s
+}
+if (NO_IPHONE) {
+  window.addEventListener('resize', medirTela);
+  document.addEventListener('focusout', () => setTimeout(ajustarTela, 350));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(ajustarTela, 350); });
 }
 function lerAtividade() { try { return +(localStorage.getItem('mentorias-atividade') || 0); } catch (e) { return 0; } }
 function marcarAtividade(forcar) {
@@ -2605,6 +2650,7 @@ function mostrarLogin(msg) {
   $('login-senha').value = '';
   $('login-erro').textContent = '';
   $('login-screen').style.display = 'flex';
+  medirTela();
   // no celular o teclado só abre quando você toca no campo (abrir sozinho mexia a tela)
   if (!matchMedia('(pointer: coarse)').matches) setTimeout(() => (ultimo ? $('login-senha') : $('login-usuario')).focus(), 300);
 }
@@ -2616,6 +2662,8 @@ async function fazerLogin(ev) {
   const btn = $('login-btn');
   btn.disabled = true; btn.textContent = 'Entrando...';
   $('login-erro').textContent = '';
+  // no celular, o teclado já vai fechando enquanto a senha é conferida
+  if (matchMedia('(pointer: coarse)').matches && document.activeElement) document.activeElement.blur();
   try {
     if (window.api && sessaoDesk.desligadoManual) {
       // sincronização desligada de propósito neste computador: só confere a senha, sem religar
@@ -2667,8 +2715,7 @@ async function acessoJaConfigurado() {
   } catch (e) { return true; } // na dúvida, pede login
 }
 
-async function iniciarApp() {
-  await carregar();
+async function iniciarApp(telaPronta) {
   document.querySelectorAll('.overlay').forEach(el => {
     let downNoFundo = false;
     el.addEventListener('mousedown', e => { downNoFundo = e.target === el; });
@@ -2697,8 +2744,7 @@ async function iniciarApp() {
   });
 
   if (!DB._savedAt) { DB._savedAt = Date.now(); gravarLocal(); } // primeira execução: grava o arquivo com o programa modelo
-  ir('dashboard');
-  renderSyncStatus();
+  try { ir('dashboard'); renderSyncStatus(); } finally { telaPronta(); }
   if (SYNC.token) await sincronizar();
   setTimeout(avisosIniciais, 1500);
   checarLembretes();
