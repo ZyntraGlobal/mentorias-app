@@ -343,8 +343,6 @@ html:has(body.bloqueado), body.bloqueado { background: #0A1120; }
 html, body { overscroll-behavior: none; }
 body.bloqueado { position: fixed; inset: 0; width: 100%; height: auto; }
 .login-card { width: 100%; max-width: 380px; margin: auto; background: #111A2C; border: 1px solid rgba(249,115,22,0.28); border-radius: 26px; padding: 40px 30px 32px; text-align: center; }
-.login-card.shake { animation: shake 0.4s ease; }
-@keyframes shake { 0%,100%{transform:translateX(0)} 20%{transform:translateX(-10px)} 40%{transform:translateX(10px)} 60%{transform:translateX(-8px)} 80%{transform:translateX(8px)} }
 .login-card img { width: 84px; height: 84px; border-radius: 20px; }
 .login-card h2 { margin-top: 16px; font-size: 22px; font-weight: 800; background: linear-gradient(135deg, #FDBA74, #F97316, #EC4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
 .login-card p { font-size: 12px; color: rgba(255,255,255,0.4); margin: 4px 0 28px; letter-spacing: 1px; text-transform: uppercase; }
@@ -363,12 +361,6 @@ body.bloqueado { position: fixed; inset: 0; width: 100%; height: auto; }
 @media (max-width: 768px) {
   body { height: 100dvh; }
   body.bloqueado { height: auto; }
-  /* login no alto da tela: os campos ficam acima do teclado e a tela não precisa subir e descer */
-  #login-screen { align-items: flex-start; padding-top: calc(24px + env(safe-area-inset-top, 0px)); }
-  .login-card { margin: 0 auto; padding: 24px 24px 20px; }
-  .login-card img { width: 64px; height: 64px; border-radius: 16px; }
-  .login-card h2 { margin-top: 10px; }
-  .login-card p { margin-bottom: 18px; }
   .sidebar { display: none; }
   .topbar { padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px; }
   .topbar h2 { font-size: 18px; }

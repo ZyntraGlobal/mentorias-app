@@ -508,7 +508,8 @@ async function entrarComSenha(usuario, senha) {
   let token;
   try { token = await decifrarToken(acesso, usuario, senha); } catch (e) { throw new Error('Usuário ou senha incorretos'); }
   await guardarToken(token);
-  await guardarVerificador(usuario, senha);
+  const verif = guardarVerificador(usuario, senha);
+  if (window.api) await verif; // no iPhone, o app abre sem esperar este cálculo
   marcarAtividade(true);
 }
 // Primeira configuração / troca de login (no computador): valida o token, publica o acesso cifrado
@@ -2635,8 +2636,6 @@ async function fazerLogin(ev) {
     await liberarApp();
   } catch (e) {
     $('login-erro').textContent = e.message;
-    const card = document.querySelector('.login-card');
-    card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
   } finally {
     if ($('login-btn')) { btn.disabled = false; btn.textContent = 'Entrar'; }
   }
@@ -2685,7 +2684,17 @@ async function iniciarApp() {
   $('al-inicio').addEventListener('change', onInicioAlunoChange);
   $('ga-duracao').addEventListener('input', previewGerarAulas);
   ['gp-n', 'gp-total'].forEach(i => $(i).addEventListener('change', previewGerarParcelas));
-  window.addEventListener('resize', () => { if (!_bloqueado && !algumModalAberto()) renderTudo(); });
+  // Só redesenha se a LARGURA mudar, e uma vez só. O teclado do iPhone muda a altura várias vezes
+  // ao fechar, e redesenhar tudo a cada vez fazia a tela tremer e travar depois do login.
+  let largura = window.innerWidth, tRedesenho = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(tRedesenho);
+    tRedesenho = setTimeout(() => {
+      if (_bloqueado || algumModalAberto() || window.innerWidth === largura) return;
+      largura = window.innerWidth;
+      renderTudo();
+    }, 150);
+  });
 
   if (!DB._savedAt) { DB._savedAt = Date.now(); gravarLocal(); } // primeira execução: grava o arquivo com o programa modelo
   ir('dashboard');
