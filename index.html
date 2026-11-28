@@ -59,7 +59,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; b
 
 /* MAIN */
 .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
-.topbar { padding: 18px 28px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; background: rgba(15,23,42,0.7); backdrop-filter: blur(10px); }
+.topbar { padding: 18px 28px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; background: var(--bg); }
 .topbar h2 { font-size: 20px; font-weight: 700; }
 .topbar .sub { font-size: 12px; color: var(--text3); margin-top: 2px; }
 .topbar .actions { display: flex; gap: 8px; }
@@ -327,8 +327,8 @@ tr.linha-apagada td { opacity: 0.55; }
 
 /* BOTÃO DE SINCRONIZAR */
 .topbar-dir { display: flex; align-items: center; gap: 10px; }
-.sync-btn { position: relative; width: 34px; height: 34px; border-radius: 50%; border: none; background: rgba(255,255,255,0.06); color: var(--text); font-size: 16px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
-.sync-btn:hover { background: rgba(255,255,255,0.12); }
+.sync-btn { position: relative; width: 34px; height: 34px; border-radius: 50%; border: 1px solid #475569; background: var(--card2); color: var(--text); font-size: 16px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
+.sync-btn:hover { background: var(--border); }
 .sync-btn.syncing .ic { animation: girar 0.9s linear infinite; }
 .sync-btn .bd { position: absolute; top: -1px; right: -1px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--bg); display: none; }
 .sync-btn.synced .bd { display: block; background: var(--success); }
@@ -337,9 +337,11 @@ tr.linha-apagada td { opacity: 0.55; }
 
 /* LOGIN — travado, só a tela de login existe na página (nem dados, nem avisos) */
 body.bloqueado > *:not(#login-screen) { display: none !important; }
-#login-screen { position: fixed; inset: 0; z-index: 99999; display: none; align-items: center; justify-content: center; padding: calc(20px + env(safe-area-inset-top, 0px)) 20px calc(20px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; background: #0A1120; }
+#login-screen { position: fixed; inset: 0; z-index: 99999; display: none; align-items: center; justify-content: center; padding: calc(20px + env(safe-area-inset-top, 0px)) 20px calc(20px + env(safe-area-inset-bottom, 0px)); overflow: hidden; overscroll-behavior: none; touch-action: manipulation; background: #0A1120; }
 /* fundo liso também na página: sem faixa de outra cor no topo ou embaixo do iPhone */
 html:has(body.bloqueado), body.bloqueado { background: #0A1120; }
+html, body { overscroll-behavior: none; }
+body.bloqueado { position: fixed; inset: 0; width: 100%; height: auto; }
 .login-card { width: 100%; max-width: 380px; margin: auto; background: #111A2C; border: 1px solid rgba(249,115,22,0.28); border-radius: 26px; padding: 40px 30px 32px; text-align: center; }
 .login-card.shake { animation: shake 0.4s ease; }
 @keyframes shake { 0%,100%{transform:translateX(0)} 20%{transform:translateX(-10px)} 40%{transform:translateX(10px)} 60%{transform:translateX(-8px)} 80%{transform:translateX(8px)} }
@@ -352,11 +354,21 @@ html:has(body.bloqueado), body.bloqueado { background: #0A1120; }
 .login-btn { width: 100%; padding: 15px; border: none; border-radius: 14px; background: linear-gradient(135deg, #F97316, #EC4899); color: #fff; font-size: 15px; font-weight: 800; cursor: pointer; font-family: inherit; }
 .login-btn:disabled { opacity: 0.6; }
 
+/* tela muito baixa (celular deitado): aí o login pode rolar */
+@media (max-height: 480px) { #login-screen { align-items: flex-start; overflow-y: auto; touch-action: auto; } }
+
 /* MENU INFERIOR (celular) */
 .mobile-nav, .mais-menu { display: none; }
 
 @media (max-width: 768px) {
   body { height: 100dvh; }
+  body.bloqueado { height: auto; }
+  /* login no alto da tela: os campos ficam acima do teclado e a tela não precisa subir e descer */
+  #login-screen { align-items: flex-start; padding-top: calc(24px + env(safe-area-inset-top, 0px)); }
+  .login-card { margin: 0 auto; padding: 24px 24px 20px; }
+  .login-card img { width: 64px; height: 64px; border-radius: 16px; }
+  .login-card h2 { margin-top: 10px; }
+  .login-card p { margin-bottom: 18px; }
   .sidebar { display: none; }
   .topbar { padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px; }
   .topbar h2 { font-size: 18px; }
@@ -426,7 +438,7 @@ html:has(body.bloqueado), body.bloqueado { background: #0A1120; }
   .tab { white-space: nowrap; padding: 9px 10px; }
   .toastbox { left: 16px; right: 16px; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
 
-  .mobile-nav { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 500; background: rgba(10,17,32,0.97); border-top: 1px solid rgba(255,255,255,0.08); padding-bottom: env(safe-area-inset-bottom, 0px); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+  .mobile-nav { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 500; background: #0A1120; border-top: 1px solid rgba(255,255,255,0.08); padding-bottom: env(safe-area-inset-bottom, 0px); }
   .mnav-item { flex: 1; height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--text3); font-size: 10px; font-weight: 600; cursor: pointer; user-select: none; }
   .mnav-item .mi { font-size: 21px; line-height: 1; }
   .mnav-item.active { color: #A5B4FC; }
