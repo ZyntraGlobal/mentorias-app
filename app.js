@@ -2537,6 +2537,8 @@ function travar() { _bloqueado = true; document.body.classList.add('bloqueado');
 // Destrava: na primeira vez liga o app; depois (sessão expirada em uso) só atualiza a tela,
 // para não repetir os eventos e os temporizadores
 async function liberarApp() {
+  if (document.activeElement) document.activeElement.blur(); // fecha o teclado antes de trocar de tela
+  window.scrollTo(0, 0);
   _bloqueado = false;
   $('login-screen').style.display = 'none';
   $('login-senha').value = '';
@@ -2602,7 +2604,8 @@ function mostrarLogin(msg) {
   $('login-senha').value = '';
   $('login-erro').textContent = '';
   $('login-screen').style.display = 'flex';
-  setTimeout(() => (ultimo ? $('login-senha') : $('login-usuario')).focus(), 300);
+  // no celular o teclado só abre quando você toca no campo (abrir sozinho mexia a tela)
+  if (!matchMedia('(pointer: coarse)').matches) setTimeout(() => (ultimo ? $('login-senha') : $('login-usuario')).focus(), 300);
 }
 async function fazerLogin(ev) {
   if (ev) ev.preventDefault();
