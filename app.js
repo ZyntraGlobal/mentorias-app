@@ -392,7 +392,28 @@ function mesclar(L, R) {
     out[c] = ordem.map(id => mapa.get(id)).filter(it => !(del[it.id] && del[it.id] >= (it._upd || 0)));
   });
   out.config = (R.config._upd || 0) > (L.config._upd || 0) ? R.config : L.config;
-  return out;
+  return tirarSobras(out);
+}
+// Se um aparelho exclui um mentorado antes de receber as aulas e cobranças que o outro acabou
+// de criar, elas sobravam sem dono. Aqui saem só as aulas em que TODOS foram excluídos e as
+// cobranças em aberto de quem foi excluído. Cobrança paga fica. A marca usa sempre a mesma
+// conta em todos os aparelhos e nunca é mais velha que o item: assim ninguém o traz de volta.
+function tirarSobras(db) {
+  const del = db._del, vivos = new Set(db.alunos.map(a => a.id));
+  const saiu = id => !!del[id] && !vivos.has(id);
+  const marcar = (it, ids) => { del[it.id] = Math.max(del[it.id] || 0, it._upd || 0, ...ids.map(id => del[id])); };
+  db.aulas = db.aulas.filter(a => {
+    const ids = a.alunoIds || [];
+    if (!ids.length || !ids.every(saiu)) return true;
+    marcar(a, ids);
+    return false;
+  });
+  db.pagamentos = db.pagamentos.filter(p => {
+    if (p.pagoEm || !saiu(p.alunoId)) return true;
+    marcar(p, [p.alunoId]);
+    return false;
+  });
+  return db;
 }
 
 function agendarSync(ms) {
