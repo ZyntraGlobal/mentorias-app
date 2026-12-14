@@ -717,7 +717,7 @@ function optionsLista(lista, sel) {
 const filtros = {
   aulas: { periodo: 'proximas', aluno: '', status: '', busca: '' },
   alunos: { status: 'ativo', busca: '' },
-  fin: { status: 'abertos', aluno: '', mes: '' }
+  fin: { status: 'abertos', aluno: '', mes: '', ano: '' }
 };
 let agendaMes = hojeISO().slice(0, 7);
 let agendaPags = true;
@@ -746,6 +746,22 @@ function ir(p) {
   renderTudo();
 }
 function setFiltro(pg, campo, valor) { filtros[pg][campo] = valor; renderTudo(); }
+// Virada de ano: o Financeiro pode mostrar um ano só. Os dados de todos os anos continuam salvos.
+function anosFin() {
+  const anos = new Set();
+  DB.pagamentos.forEach(p => [p.vencimento, p.pagoEm].forEach(d => { if (/^\d{4}-/.test(d || '')) anos.add(+d.slice(0, 4)); }));
+  const h = hojeISO(), a = +h.slice(0, 4);
+  anos.add(a);
+  if (h.slice(5, 7) === '12') anos.add(a + 1);
+  return [...anos].sort((x, y) => x - y);
+}
+function dataFin(p, status) { return (status === 'pago' && p.pagoEm) ? p.pagoEm : p.vencimento; }
+function setAnoFin(v) {
+  const f = filtros.fin;
+  f.ano = v || '';
+  if (f.ano && f.mes && f.mes.slice(0, 4) !== f.ano) f.mes = '';
+  renderTudo();
+}
 
 function renderTudo() {
   renderSidebar();
@@ -1199,18 +1215,20 @@ function renderFinanceiro() {
   const abertoMes = soma(DB.pagamentos.filter(p => !p.pagoEm && p.vencimento.slice(0, 7) === mes && p.vencimento >= hoje), p => p.valor);
   const atr = DB.pagamentos.filter(p => statusPag(p) === 'atrasado');
   const futuro = soma(DB.pagamentos.filter(p => !p.pagoEm && p.vencimento >= hoje), p => p.valor);
-  const recAno = soma(DB.pagamentos.filter(p => p.pagoEm && p.pagoEm.slice(0, 4) === hoje.slice(0, 4)), p => p.valor);
+  const anoRef = f.ano || hoje.slice(0, 4);
+  const recAno = soma(DB.pagamentos.filter(p => p.pagoEm && p.pagoEm.slice(0, 4) === anoRef), p => p.valor);
   const ops = [['abertos', 'Em aberto'], ['atrasado', `Atrasados (${atr.length})`], ['pago', 'Pagos'], ['todos', 'Todos']];
 
   let h = `<div class="cards-grid grid-4 mb-16">
-    <div class="card kpi"><span class="kpi-icon">✅</span><div class="card-label">Recebido em ${MESES[+mes.slice(5) - 1]}</div><div class="card-value pos">${fmtBRL(recMes)}</div><div class="card-sub">${fmtBRL(recAno)} no ano</div></div>
+    <div class="card kpi"><span class="kpi-icon">✅</span><div class="card-label">Recebido em ${MESES[+mes.slice(5) - 1]}</div><div class="card-value pos">${fmtBRL(recMes)}</div><div class="card-sub">${fmtBRL(recAno)} em ${anoRef}</div></div>
     <div class="card kpi"><span class="kpi-icon">📆</span><div class="card-label">A receber no mês</div><div class="card-value">${fmtBRL(abertoMes)}</div><div class="card-sub">vencimentos até dia ${new Date(+mes.slice(0, 4), +mes.slice(5), 0).getDate()}</div></div>
     <div class="card kpi"><span class="kpi-icon">⚠️</span><div class="card-label">Em atraso</div><div class="card-value ${atr.length ? 'neg' : ''}">${fmtBRL(soma(atr, p => p.valor))}</div><div class="card-sub">${plural(atr.length, 'parcela')} · ${plural(new Set(atr.map(p => p.alunoId)).size, 'mentorado')}</div></div>
     <div class="card kpi"><span class="kpi-icon">🔮</span><div class="card-label">Total a receber</div><div class="card-value">${fmtBRL(futuro)}</div><div class="card-sub">todas as parcelas futuras</div></div>
   </div>`;
   h += `<div class="filtros">${seg(ops, f.status, v => `setFiltro('fin','status','${v}')`)}
     <select onchange="setFiltro('fin','aluno',this.value)">${optionsAlunos(f.aluno, 'Todos os mentorados')}</select>
-    <input type="month" value="${esc(f.mes)}" onchange="setFiltro('fin','mes',this.value)" title="Filtrar por mês">
+    <select id="fin-ano" onchange="setAnoFin(this.value)" title="Filtrar por ano" aria-label="Ano" style="min-width:130px"><option value="">Todos os anos</option>${anosFin().map(a => `<option value="${a}"${String(a) === f.ano ? ' selected' : ''}>${a}</option>`).join('')}</select>
+    <input type="month" value="${esc(f.mes)}"${f.ano ? ` min="${f.ano}-01" max="${f.ano}-12"` : ''} onchange="setFiltro('fin','mes',this.value)" title="Filtrar por mês">
     ${f.mes ? `<button class="btn btn-ghost btn-sm" onclick="setFiltro('fin','mes','')">Limpar mês</button>` : ''}</div>`;
   const l = filtrarPags();
   if (!l.length) {
@@ -1232,7 +1250,8 @@ function filtrarPags() {
   else if (f.status === 'atrasado') l = l.filter(p => statusPag(p) === 'atrasado');
   else if (f.status === 'pago') l = l.filter(p => p.pagoEm);
   if (f.aluno) l = l.filter(p => p.alunoId === f.aluno);
-  if (f.mes) l = l.filter(p => ((f.status === 'pago' && p.pagoEm) ? p.pagoEm : p.vencimento).slice(0, 7) === f.mes);
+  if (f.ano) l = l.filter(p => (dataFin(p, f.status) || '').slice(0, 4) === f.ano);
+  if (f.mes) l = l.filter(p => (dataFin(p, f.status) || '').slice(0, 7) === f.mes);
   if (f.status === 'pago') l.sort((a, b) => b.pagoEm.localeCompare(a.pagoEm));
   else l.sort((a, b) => a.vencimento.localeCompare(b.vencimento));
   return l;
